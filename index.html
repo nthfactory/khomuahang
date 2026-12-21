@@ -181,7 +181,8 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const URL_KEY = "https://script.google.com/macros/s/AKfycbzQA8W8gwJ62oE_-KX1O0hEZC38VjRkRxoCWDMZYDizJta-HHblnKMuEEEngp_gbKrFMg/exec";
+    const URL_KEY = "NTH_KHO_SHEET_GAS_URL";
+    const DEFAULT_GAS_URL = "https://script.google.com/macros/s/AKfycbzQA8W8gwJ62oE_-KX1O0hEZC38VjRkRxoCWDMZYDizJta-HHblnKMuEEEngp_gbKrFMg/exec";
     let items = [];
     let logs = [];
 
@@ -199,8 +200,9 @@
     }
 
     function init() {
-      const saved = localStorage.getItem(URL_KEY) || "";
+      const saved = localStorage.getItem(URL_KEY) || DEFAULT_GAS_URL;
       document.getElementById("gasUrl").value = saved;
+      localStorage.setItem(URL_KEY, saved);
       const today = new Date().toISOString().slice(0, 10);
       ["inDate", "outDate", "trDate"].forEach(id => document.getElementById(id).value = today);
       document.querySelectorAll(".tab").forEach(btn => {
