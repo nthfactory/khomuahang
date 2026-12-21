@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NTH Factory — Kho Web (Google Sheets Backend)</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #f8fafc;
+      --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header {
+      display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;
+      padding: 12px 18px; background: #020617; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20;
+    }
+    .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .brand span { color: var(--accent); }
+    .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56,189,248,.15); color: var(--accent); border: 1px solid rgba(56,189,248,.35); }
+    .pill.live { background: rgba(34,197,94,.15); color: #86efac; border-color: rgba(34,197,94,.4); }
+    .api-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, button {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 13px;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); color: #020617; border: none; }
+    button.ok { background: var(--ok); color: #020617; border: none; }
+    .tabs { display: flex; gap: 6px; padding: 12px 18px 0; flex-wrap: wrap; }
+    .tab { padding: 9px 14px; border-radius: 8px 8px 0 0; border: 1px solid var(--border); border-bottom: none; background: #111827; color: var(--muted); }
+    .tab.active { background: var(--card); color: var(--text); border-color: var(--accent); }
+    main { padding: 16px 18px 40px; max-width: 1440px; margin: 0 auto; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+    .kpi .label { font-size: 12px; color: var(--muted); }
+    .kpi .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+    .table-wrap { overflow-x: auto; max-height: 540px; border: 1px solid var(--border); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { position: sticky; top: 0; background: #0f172a; z-index: 2; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge.err { background: rgba(239,68,68,.2); color: #fca5a5; }
+    .badge.warn { background: rgba(245,158,11,.2); color: #fcd34d; }
+    .badge.ok { background: rgba(34,197,94,.2); color: #86efac; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select { width: 100%; }
+    .toast { position: fixed; right: 18px; bottom: 18px; background: #020617; border: 1px solid var(--accent); padding: 12px 16px; border-radius: 10px; display: none; z-index: 50; }
+    .hidden { display: none; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">NTH FACTORY <span>KHO</span> <span id="modePill" class="pill">Chờ kết nối Sheet</span></div>
+    <div class="api-bar">
+      <input id="gasUrl" type="url" placeholder="Apps Script Web App URL (Sheet Backend)..." style="width:300px" />
+      <button onclick="saveUrl()">Lưu URL</button>
+      <button class="primary" onclick="loadAllFromSheet()">Tải lại từ Sheet</button>
+      <button onclick="exportCsv()">Xuất CSV</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="stock">📦 Tra cứu tồn kho (07B)</button>
+    <button class="tab" data-tab="in">📥 Nhập hàng (05B)</button>
+    <button class="tab" data-tab="out">📤 Xuất hàng (05C)</button>
+    <button class="tab" data-tab="transfer">🔄 Điều chuyển kho (05D)</button>
+    <button class="tab" data-tab="logs">📋 Sổ giao dịch Sheet (06)</button>
+  </div>
+
+  <main>
+    <section id="tab-stock">
+      <div class="kpis">
+        <div class="kpi"><div class="label">Tổng mã hàng</div><div class="val" id="kpiSku">0</div></div>
+        <div class="kpi"><div class="label">Tổng tồn hệ thống</div><div class="val" id="kpiQty">0</div></div>
+        <div class="kpi"><div class="label">Giá trị tồn (VNĐ)</div><div class="val" id="kpiVal">0 đ</div></div>
+        <div class="kpi"><div class="label">Hết / Âm kho</div><div class="val" id="kpiErr" style="color:var(--err)">0</div></div>
+      </div>
+      <div class="panel">
+        <div class="filters">
+          <input id="qSearch" placeholder="Tìm mã / tên vật tư..." style="min-width:240px" oninput="renderStock()" />
+          <select id="fGroup" onchange="renderStock()"><option value="">Tất cả nhóm hàng</option></select>
+          <select id="fWh" onchange="renderStock()">
+            <option value="ALL">Tổng 6 kho</option>
+            <option value="KHO_TONG">Kho Tổng (KT)</option>
+            <option value="KHO_DC">Kho DC (KDC)</option>
+            <option value="KHO_TK">Kho TK (KTK)</option>
+            <option value="KHO_MAY">Kho Máy (KM)</option>
+            <option value="KHO_GC_VC">Kho GC-VC</option>
+            <option value="KHO_BO">Kho BO</option>
+          </select>
+          <select id="fStatus" onchange="renderStock()">
+            <option value="">Tất cả trạng thái</option>
+            <option value="err">Hết / Âm kho</option>
+            <option value="warn">Dưới định mức</option>
+            <option value="ok">An toàn</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã</th><th>Tên vật tư</th><th>Nhóm</th><th>ĐVT</th>
+                <th class="num">Tồn kho chọn</th><th class="num">Tổng HT</th><th class="num">Min</th>
+                <th class="num">Đơn giá</th><th class="num">Giá trị</th><th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="stockBody"></tbody>
+          </table>
+        </div>
+        <div class="hint" id="syncMeta">Chưa đồng bộ từ Google Sheets. Dán Web App URL rồi bấm "Tải lại từ Sheet".</div>
+      </div>
+    </section>
+
+    <section id="tab-in" class="hidden">
+      <div class="panel">
+        <h3>📥 Ghi phiếu Nhập kho trực tiếp vào Sheet (05B + Sổ GD)</h3>
+        <form onsubmit="submitTx(event, 'NHAP')" class="form-grid">
+          <div class="field"><label>Ngày nhập *</label><input type="date" id="inDate" required /></div>
+          <div class="field"><label>Loại giao dịch</label><select id="inType"><option>Nhập mua NCC</option><option>Nhập trả hàng</option><option>Nhập điều chỉnh</option></select></div>
+          <div class="field"><label>Mã PO / NCC</label><input id="inPo" placeholder="VD: PO-2026-12" /></div>
+          <div class="field"><label>Kho nhận *</label><select id="inWh"><option value="KHO_TONG">Kho Tổng (KT)</option><option value="KHO_DC">Kho DC</option><option value="KHO_TK">Kho TK</option><option value="KHO_MAY">Kho Máy</option><option value="KHO_GC_VC">Kho GC-VC</option><option value="KHO_BO">Kho BO</option></select></div>
+          <div class="field"><label>Mã hàng (SKU) *</label><select id="inSku" class="sku-select" required></select></div>
+          <div class="field"><label>Số lượng *</label><input type="number" step="any" id="inQty" required /></div>
+          <div class="field"><label>Đơn giá (VNĐ)</label><input type="number" step="any" id="inPrice" /></div>
+          <div class="field"><label>Ghi chú</label><input id="inNote" /></div>
+          <div class="field" style="grid-column:1/-1"><button class="ok" type="submit">Gửi phiếu Nhập lên Sheet</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section id="tab-out" class="hidden">
+      <div class="panel">
+        <h3>📤 Ghi phiếu Xuất kho trực tiếp vào Sheet (05C + Sổ GD)</h3>
+        <form onsubmit="submitTx(event, 'XUAT')" class="form-grid">
+          <div class="field"><label>Ngày xuất *</label><input type="date" id="outDate" required /></div>
+          <div class="field"><label>Loại giao dịch</label><select id="outType"><option>Xuất sản xuất (Mới - Tiêu hao)</option><option>Xuất mẫu / Test</option><option>Xuất hủy / Hỏng</option></select></div>
+          <div class="field"><label>Kho xuất *</label><select id="outWh"><option value="KHO_TONG">Kho Tổng (KT)</option><option value="KHO_DC">Kho DC</option><option value="KHO_TK">Kho TK</option><option value="KHO_MAY">Kho Máy</option><option value="KHO_GC_VC">Kho GC-VC</option><option value="KHO_BO">Kho BO</option></select></div>
+          <div class="field"><label>Bộ phận / Mã đơn</label><input id="outDept" placeholder="VD: Máy - Cắt / AM-548" /></div>
+          <div class="field"><label>Mã hàng (SKU) *</label><select id="outSku" class="sku-select" required></select></div>
+          <div class="field"><label>Số lượng *</label><input type="number" step="any" id="outQty" required /></div>
+          <div class="field"><label>Ghi chú</label><input id="outNote" /></div>
+          <div class="field" style="grid-column:1/-1"><button class="primary" type="submit">Gửi phiếu Xuất lên Sheet</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section id="tab-transfer" class="hidden">
+      <div class="panel">
+        <h3>🔄 Ghi phiếu Điều chuyển nội bộ vào Sheet (05D + Sổ GD)</h3>
+        <form onsubmit="submitTx(event, 'DIEU_CHUYEN')" class="form-grid">
+          <div class="field"><label>Ngày chuyển *</label><input type="date" id="trDate" required /></div>
+          <div class="field"><label>Kho xuất *</label><select id="trFrom"><option value="KHO_TONG">Kho Tổng (KT)</option><option value="KHO_DC">Kho DC</option><option value="KHO_TK">Kho TK</option><option value="KHO_MAY">Kho Máy</option><option value="KHO_GC_VC">Kho GC-VC</option><option value="KHO_BO">Kho BO</option></select></div>
+          <div class="field"><label>Kho nhận *</label><select id="trTo"><option value="KHO_MAY">Kho Máy (KM)</option><option value="KHO_TONG">Kho Tổng (KT)</option><option value="KHO_DC">Kho DC</option><option value="KHO_TK">Kho TK</option><option value="KHO_GC_VC">Kho GC-VC</option><option value="KHO_BO">Kho BO</option></select></div>
+          <div class="field"><label>Mã hàng (SKU) *</label><select id="trSku" class="sku-select" required></select></div>
+          <div class="field"><label>Số lượng *</label><input type="number" step="any" id="trQty" required /></div>
+          <div class="field"><label>Lý do / Ca SX</label><input id="trNote" placeholder="VD: Cấp phôi ca đêm" /></div>
+          <div class="field" style="grid-column:1/-1"><button class="primary" type="submit">Gửi phiếu Điều chuyển lên Sheet</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section id="tab-logs" class="hidden">
+      <div class="panel">
+        <h3>📋 Sổ giao dịch từ Google Sheets</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ngày</th><th>Loại</th><th>Mã VT</th><th>Kho xuất</th><th>Kho nhận</th><th class="num">SL</th><th>Chứng từ / Ghi chú</th></tr></thead>
+            <tbody id="logsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const URL_KEY = "NTH_KHO_SHEET_GAS_URL";
+    let items = [];
+    let logs = [];
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg; el.style.display = "block";
+      clearTimeout(window._t); window._t = setTimeout(() => el.style.display = "none", 3500);
+    }
+
+    function saveUrl() {
+      const url = document.getElementById("gasUrl").value.trim();
+      localStorage.setItem(URL_KEY, url);
+      toast("Đã lưu URL backend Google Sheets");
+      if (url) loadAllFromSheet();
+    }
+
+    function init() {
+      const saved = localStorage.getItem(URL_KEY) || "";
+      document.getElementById("gasUrl").value = saved;
+      const today = new Date().toISOString().slice(0, 10);
+      ["inDate", "outDate", "trDate"].forEach(id => document.getElementById(id).value = today);
+      document.querySelectorAll(".tab").forEach(btn => {
+        btn.onclick = () => {
+          document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
+          document.getElementById("tab-" + btn.dataset.tab).classList.remove("hidden");
+          if (btn.dataset.tab === "logs") renderLogs();
+        };
+      });
+      if (saved) loadAllFromSheet();
+    }
+
+    async function loadAllFromSheet() {
+      const url = document.getElementById("gasUrl").value.trim();
+      if (!url) return toast("Vui lòng nhập Apps Script Web App URL");
+      try {
+        const res = await fetch(`${url}?action=bootstrap`, { cache: "no-store" });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "API error");
+        items = data.items || [];
+        logs = data.logs || [];
+        const pill = document.getElementById("modePill");
+        pill.textContent = "Live Sheet"; pill.classList.add("live");
+        document.getElementById("syncMeta").textContent = `Đồng bộ trực tiếp từ Google Sheets lúc ${new Date().toLocaleTimeString("vi-VN")} (${items.length} mã, ${logs.length} giao dịch).`;
+        populateFilters();
+        renderStock();
+        renderLogs();
+        toast("Đã tải dữ liệu trực tiếp từ Google Sheets");
+      } catch (e) {
+        toast("Lỗi tải từ Sheet: " + e.message);
+      }
+    }
+
+    function populateFilters() {
+      const fg = document.getElementById("fGroup");
+      const curG = fg.value;
+      const groups = [...new Set(items.map(i => i.group).filter(Boolean))].sort();
+      fg.innerHTML = '<option value="">Tất cả nhóm hàng</option>' + groups.map(g => `<option value="${g}">${g}</option>`).join("");
+      fg.value = curG;
+
+      const opts = items.map(i => `<option value="${i.code}">${i.code} — ${i.name} (${i.unit || ""})</option>`).join("");
+      document.querySelectorAll(".sku-select").forEach(sel => sel.innerHTML = opts);
+    }
+
+    function getStatus(item, qty) {
+      if (qty <= 0) return ["err", "Hết / Âm kho"];
+      if (item.min > 0 && qty < item.min) return ["warn", "Dưới định mức"];
+      return ["ok", "An toàn"];
+    }
+
+    function renderStock() {
+      const q = document.getElementById("qSearch").value.trim().toLowerCase();
+      const g = document.getElementById("fGroup").value;
+      const wh = document.getElementById("fWh").value;
+      const st = document.getElementById("fStatus").value;
+
+      let totalQty = 0, totalVal = 0, errCnt = 0;
+      const rows = [];
+      for (const it of items) {
+        const total = Number(it.total || 0);
+        const price = Number(it.price || 0);
+        totalQty += total;
+        totalVal += total * price;
+        if (total <= 0) errCnt++;
+        const showQty = wh === "ALL" ? total : Number((it.warehouses && it.warehouses[wh]) || 0);
+        const [cls, label] = getStatus(it, total);
+        if (g && it.group !== g) continue;
+        if (st && cls !== st) continue;
+        if (q && !(String(it.code).toLowerCase().includes(q) || String(it.name).toLowerCase().includes(q))) continue;
+        rows.push({ it, showQty, total, price, cls, label });
+      }
+
+      document.getElementById("kpiSku").textContent = items.length;
+      document.getElementById("kpiQty").textContent = Math.round(totalQty).toLocaleString("vi-VN");
+      document.getElementById("kpiVal").textContent = Math.round(totalVal).toLocaleString("vi-VN") + " đ";
+      document.getElementById("kpiErr").textContent = errCnt;
+
+      document.getElementById("stockBody").innerHTML = rows.map(({ it, showQty, total, price, cls, label }) => `
+        <tr>
+          <td><b>${it.code}</b></td><td>${it.name}</td><td>${it.group}</td><td>${it.unit}</td>
+          <td class="num"><b>${showQty.toLocaleString("vi-VN")}</b></td>
+          <td class="num">${total.toLocaleString("vi-VN")}</td>
+          <td class="num">${Number(it.min || 0).toLocaleString("vi-VN")}</td>
+          <td class="num">${price.toLocaleString("vi-VN")}</td>
+          <td class="num">${Math.round(total * price).toLocaleString("vi-VN")}</td>
+          <td><span class="badge ${cls}">${label}</span></td>
+        </tr>
+      `).join("") || '<tr><td colspan="10">Không có dữ liệu (hãy kết nối Google Sheets backend)</td></tr>';
+    }
+
+    async function submitTx(e, mode) {
+      e.preventDefault();
+      const url = document.getElementById("gasUrl").value.trim();
+      if (!url) return toast("Cần cấu hình Web App URL để ghi trực tiếp vào Sheet");
+
+      const code = document.getElementById(mode === "NHAP" ? "inSku" : mode === "XUAT" ? "outSku" : "trSku").value;
+      const qty = Number(document.getElementById(mode === "NHAP" ? "inQty" : mode === "XUAT" ? "outQty" : "trQty").value);
+      if (!(qty > 0)) return toast("Số lượng phải > 0");
+
+      let payload = { action: "addTx", mode, code, qty, source: "GitHubPages" };
+      if (mode === "NHAP") {
+        payload.date = document.getElementById("inDate").value;
+        payload.txType = document.getElementById("inType").value;
+        payload.ref = document.getElementById("inPo").value;
+        payload.toWh = document.getElementById("inWh").value;
+        payload.fromWh = "-";
+        payload.price = Number(document.getElementById("inPrice").value || 0);
+        payload.note = document.getElementById("inNote").value;
+      } else if (mode === "XUAT") {
+        payload.date = document.getElementById("outDate").value;
+        payload.txType = document.getElementById("outType").value;
+        payload.ref = document.getElementById("outDept").value;
+        payload.fromWh = document.getElementById("outWh").value;
+        payload.toWh = "-";
+        payload.note = document.getElementById("outNote").value;
+      } else {
+        payload.date = document.getElementById("trDate").value;
+        payload.txType = "Điều chuyển nội bộ";
+        payload.fromWh = document.getElementById("trFrom").value;
+        payload.toWh = document.getElementById("trTo").value;
+        if (payload.fromWh === payload.toWh) return toast("Kho xuất và kho nhận phải khác nhau");
+        payload.note = document.getElementById("trNote").value;
+      }
+
+      try {
+        await fetch(url, { method: "POST", mode: "no-cors", body: JSON.stringify(payload) });
+        toast("Đã gửi phiếu lên Google Sheets — đang cập nhật lại tồn...");
+        e.target.reset();
+        ["inDate", "outDate", "trDate"].forEach(id => document.getElementById(id).value = new Date().toISOString().slice(0, 10));
+        setTimeout(loadAllFromSheet, 1500);
+      } catch (err) {
+        toast("Lỗi gửi phiếu: " + err.message);
+      }
+    }
+
+    function renderLogs() {
+      document.getElementById("logsBody").innerHTML = logs.slice(0, 300).map(l => `
+        <tr>
+          <td>${l.date || ""}</td><td><b>${l.mode || ""}</b></td><td>${l.code || ""}</td>
+          <td>${l.fromWh || "-"}</td><td>${l.toWh || "-"}</td><td class="num">${l.qty || 0}</td>
+          <td>${l.note || ""}</td>
+        </tr>
+      `).join("") || '<tr><td colspan="7">Chưa có giao dịch từ Sheet</td></tr>';
+    }
+
+    function exportCsv() {
+      const header = ["Ma", "Ten", "Nhom", "DVT", "TongTon", "DonGia", "GiaTri"];
+      const lines = [header.join(",")].concat(items.map(i =>
+        [i.code, `"${String(i.name || "").replace(/"/g,'""')}"`, `"${String(i.group || "")}"`, i.unit || "", i.total || 0, i.price || 0, Math.round((i.total || 0) * (i.price || 0))].join(",")
+      ));
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `NTH_TonKho_Sheet_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+    }
+
+    init();
+  </script>
+</body>
+</html>
